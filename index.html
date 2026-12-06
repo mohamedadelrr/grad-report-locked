@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="theme-color" content="#F3F2ED">
+<title>تقرير محمي</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: #F3F2ED;
+    color: #1E2A22;
+    font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .gate {
+    width: 100%;
+    max-width: 420px;
+    background: #FFFEF9;
+    border: 1px solid #DAD6C6;
+    border-radius: 14px;
+    padding: 28px 24px 24px;
+    box-shadow: 0 10px 30px rgba(30, 42, 34, .08);
+  }
+  .lock { font-size: 26px; line-height: 1; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0 0 8px; font-weight: 700; }
+  p { font-size: 15px; line-height: 1.7; margin: 0 0 18px; color: #4A564C; }
+  label { display: block; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+  input {
+    width: 100%;
+    font: inherit;
+    font-size: 17px;
+    padding: 13px 14px;
+    border: 1px solid #C9C4B2;
+    border-radius: 10px;
+    background: #fff;
+    color: #1E2A22;
+    direction: ltr;
+    text-align: left;
+  }
+  input:focus { outline: 2px solid #2F6B4F; outline-offset: 1px; border-color: #2F6B4F; }
+  button {
+    width: 100%;
+    margin-top: 14px;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    padding: 14px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: #2F6B4F;
+    color: #fff;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .7; cursor: default; }
+  .err {
+    margin: 14px 0 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: #A23B2A;
+  }
+  .note { margin: 18px 0 0; font-size: 13px; color: #6B7568; line-height: 1.6; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <main class="gate" id="gate">
+    <div class="lock" aria-hidden="true">🔒</div>
+    <h1>التقرير محمي بكلمة سر</h1>
+    <p>اكتب كلمة السر اللي وصلتك مع اللينك عشان تفتح التقرير.</p>
+    <form id="f" novalidate>
+      <label for="pw">كلمة السر</label>
+      <input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+      <button type="submit" id="go">فتح التقرير</button>
+      <p class="err" id="err" role="alert" hidden>كلمة السر غلط. جرّب تاني.</p>
+    </form>
+    <p class="note" id="note">الصفحة دي مالهاش نسخة مفتوحة، والمحتوى مش بيتحمّل غير بعد كلمة السر الصح.</p>
+  </main>
+  <script>
+  (function () {
+    'use strict';
+    var ITER = 600000;
+    var PARTS = ['p1.txt', 'p2.txt', 'p3.txt', 'p4.txt'];
+    var form = document.getElementById('f');
+    var pw = document.getElementById('pw');
+    var go = document.getElementById('go');
+    var err = document.getElementById('err');
+    var busy = false;
+    var cache = null;
+
+    function fromB64(s) {
+      var bin = atob(s);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function fail(msg) {
+      err.textContent = msg;
+      err.hidden = false;
+      busy = false;
+      go.disabled = false;
+      go.textContent = 'فتح التقرير';
+      try { pw.select(); } catch (e) {}
+    }
+
+    function loadParts() {
+      if (cache) return Promise.resolve(cache);
+      return Promise.all(PARTS.map(function (name) {
+        return fetch(name, { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('part ' + name + ' ' + r.status);
+          return r.text();
+        });
+      })).then(function (chunks) {
+        cache = chunks.join('').replace(/\s+/g, '');
+        return cache;
+      });
+    }
+
+    function submit() {
+      if (busy) return;
+      var p = pw.value.trim();
+      if (!p) { pw.focus(); return; }
+      if (!window.crypto || !window.crypto.subtle) {
+        fail('المتصفح ده مش بيدعم فتح الصفحة. جرّب Chrome أو Safari.');
+        return;
+      }
+      busy = true;
+      err.hidden = true;
+      go.disabled = true;
+      go.textContent = 'بيفتح…';
+      loadParts()
+        .then(function (b64) {
+          var data = fromB64(b64);
+          var salt = data.slice(0, 16);
+          var iv = data.slice(16, 28);
+          var ct = data.slice(28);
+          return crypto.subtle.importKey('raw', new TextEncoder().encode(p), 'PBKDF2', false, ['deriveKey'])
+            .then(function (base) {
+              return crypto.subtle.deriveKey(
+                { name: 'PBKDF2', salt: salt, iterations: ITER, hash: 'SHA-256' },
+                base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+            })
+            .then(function (key) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ct); })
+            .then(function (buf) {
+              var html = new TextDecoder('utf-8').decode(buf);
+              document.open();
+              document.write(html);
+              document.close();
+            })
+            .catch(function () { fail('كلمة السر غلط. جرّب تاني.'); });
+        })
+        .catch(function () {
+          fail('مش قادر أحمّل بيانات التقرير. اتأكد إن النت شغال وجرّب تاني.');
+        });
+    }
+
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); submit(); });
+    pw.focus();
+  })();
+  </script>
+</body>
+</html>
